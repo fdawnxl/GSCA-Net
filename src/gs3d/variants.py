@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import trimesh
 
 from common.splat_ply import SplatTable
 from common.workspace import load_model_manifest, read_manifest, replace_directory, timestamp, write_manifest
@@ -13,11 +14,13 @@ from .cameras import CAMERA_FOV_DEG, CAMERA_RADIUS, make_cameras
 from .degrade import OPERATIONS
 from .filter import FilterConfig, filter_gaussians
 from .profiles import DERIVED_PROFILES, DerivedProfile, TrainProfile
-from .render import render_views
-from .scene import canonicalize, load_scene, sample_surface, surface_area
-from .train import PARAM_NAMES, evaluate_arrays, train_gaussians
+from .render import render_views, visible_surface
+from .scene import canonicalize, load_scene, sample_surface, scene_meshes, surface_area
+from .train import PARAM_NAMES, evaluate_arrays, split_views, train_gaussians
 
 QUALITY_PSNR_MIN = 20.0
+INIT_OVERSAMPLING = 4
+VISIBILITY_WIDTH = 1600
 
 
 def is_valid_variant(variant_dir: Path) -> bool:
@@ -46,8 +49,8 @@ def train_variant(
     canonical = canonicalize(scene)
     viewmats, Ks = make_cameras(profile.n_views, profile.width)
     images = render_views(scene, viewmats, profile.width)
-    points, colors = sample_surface(scene, profile.init_points, seed=seed)
-    area_per_point = surface_area(scene) / max(1, len(points))
+    points, colors, visible_fraction = _initial_points(scene, viewmats[split_views(len(viewmats))[0]], profile, seed)
+    area_per_point = surface_area(scene) * visible_fraction / len(points)
 
     result = train_gaussians(images, viewmats, Ks, profile.width, points, colors, area_per_point, profile, seed)
     kept, keep, filter_stats = _filter(result, filter_config)
@@ -80,6 +83,7 @@ def train_variant(
             "radius": CAMERA_RADIUS,
         },
         "gaussians": {"init": len(points), "trained": len(result["means"]), "kept": int(keep.sum())},
+        "visible_surface": visible_fraction,
         "filter": {"config": dataclasses.asdict(filter_config), "stats": filter_stats},
         "metrics": {"pre_filter": result["metrics_pre_filter"], "post_filter": metrics},
         "quality_psnr_min": QUALITY_PSNR_MIN,
@@ -89,6 +93,19 @@ def train_variant(
         "trained_at": timestamp(),
     }
     _write_variant(variant_dir, kept, json.dumps(cameras, indent=2) + "\n", manifest)
+
+
+def _initial_points(
+    scene: trimesh.Scene, viewmats: np.ndarray, profile: TrainProfile, seed: int
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Surface samples limited to what training sees; elsewhere they would get no gradient and expose hidden shape."""
+    points, colors = sample_surface(scene, profile.init_points * INIT_OVERSAMPLING, seed=seed)
+    visible = np.flatnonzero(visible_surface(scene_meshes(scene), points, viewmats, VISIBILITY_WIDTH))
+    if len(visible) == 0:
+        raise RuntimeError("no surface is visible from the training views")
+    count = min(profile.init_points, len(visible))
+    picked = np.random.default_rng(seed).choice(visible, count, replace=False)
+    return points[picked], colors[picked], len(visible) / len(points)
 
 
 def derive_variant(

@@ -16,6 +16,11 @@ def inverse_sigmoid(p: float) -> float:
     return math.log(p / (1.0 - p))
 
 
+def split_views(n_views: int) -> tuple[list[int], list[int]]:
+    """Indices of training and held-out views."""
+    return [i for i in range(n_views) if i % 10 != 0], [i for i in range(n_views) if i % 10 == 0]
+
+
 def ssim(img1: torch.Tensor, img2: torch.Tensor, window_size: int = 11) -> torch.Tensor:
     # permuted HWC images send grouped conv2d down a path about 5x slower
     img1, img2 = img1.contiguous(), img2.contiguous()
@@ -85,8 +90,7 @@ def train_gaussians(
     device = "cuda"
     torch.manual_seed(seed)
     n_views = len(images)
-    eval_idx = [i for i in range(n_views) if i % 10 == 0]
-    train_idx = [i for i in range(n_views) if i % 10 != 0]
+    train_idx, eval_idx = split_views(n_views)
     order = list(np.random.RandomState(seed).permutation(train_idx))
 
     params = init_params(points, colors, area_per_point)

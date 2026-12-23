@@ -3,10 +3,11 @@ from collections.abc import Iterator
 import numpy as np
 import trimesh
 
-from .cameras import perspective
+from .cameras import intrinsics, perspective
 from .scene import material_tint, scene_meshes, texture_image, texture_rgb, vertex_colors
 
 FAR_DEPTH = 1000.0
+SURFACE_TOLERANCE = 0.003
 # OpenCV camera axes (y down, z forward) to OpenGL (y up, z backward)
 CV_TO_GL = np.diag([1.0, -1.0, -1.0, 1.0])
 
@@ -159,3 +160,18 @@ def render_depths(meshes: list[trimesh.Trimesh], viewmats: np.ndarray, width: in
             yield np.frombuffer(fbo.read(components=1, dtype="f4"), dtype=np.float32).reshape(width, width)[::-1].copy()
     finally:
         ctx.release()
+
+
+def visible_surface(
+    meshes: list[trimesh.Trimesh], points: np.ndarray, viewmats: np.ndarray, width: int
+) -> np.ndarray:
+    """True for surface points that at least one view sees."""
+    focal = intrinsics(width)[0, 0]
+    seen = np.zeros(len(points), dtype=bool)
+    for viewmat, depth in zip(viewmats, render_depths(meshes, viewmats, width)):
+        local = points @ viewmat[:3, :3].T + viewmat[:3, 3]
+        pixels = np.floor(local[:, :2] / local[:, 2:] * focal + width / 2.0).astype(np.int64)
+        inside = ((pixels >= 0) & (pixels < width)).all(axis=1)
+        pixels = pixels.clip(0, width - 1)
+        seen |= inside & (local[:, 2] <= depth[pixels[:, 1], pixels[:, 0]] + SURFACE_TOLERANCE)
+    return seen
