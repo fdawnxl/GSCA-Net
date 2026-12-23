@@ -1,0 +1,17 @@
+[project]
+name = "gsca-net"
+version = "0.1.0"
+description = "End-to-end conversion of 3D Gaussian Splatting reconstructions into compound convex colliders"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "gsplat>=1.5.3",
+    "huggingface-hub>=2.8.0",
+    "moderngl>=5.13.0",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+    "scipy>=1.18.1",
+    "torch>=2.16.0",
+    "trimesh>=5.2.5",
+]
