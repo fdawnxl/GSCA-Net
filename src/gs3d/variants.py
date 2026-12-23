@@ -47,7 +47,7 @@ def train_variant(
     source = load_model_manifest(model_dir)
     scene = load_scene(model_dir, source["format"])
     canonical = canonicalize(scene)
-    viewmats, Ks = make_cameras(profile.n_views, profile.width)
+    viewmats, Ks = make_cameras(profile.n_views, profile.width, profile.min_elevation_deg)
     images = render_views(scene, viewmats, profile.width)
     points, colors, visible_fraction = _initial_points(scene, viewmats[split_views(len(viewmats))[0]], profile, seed)
     area_per_point = surface_area(scene) * visible_fraction / len(points)
@@ -81,6 +81,7 @@ def train_variant(
             "n_views": profile.n_views,
             "fov_deg": CAMERA_FOV_DEG,
             "radius": CAMERA_RADIUS,
+            "min_elevation_deg": profile.min_elevation_deg,
         },
         "gaussians": {"init": len(points), "trained": len(result["means"]), "kept": int(keep.sum())},
         "visible_surface": visible_fraction,

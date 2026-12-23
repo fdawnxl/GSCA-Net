@@ -4,9 +4,29 @@ import numpy as np
 
 CAMERA_RADIUS = 2.0
 CAMERA_FOV_DEG = 60.0
+# canonical models are y up
+UP_AXIS = 1
 
 
-def make_cameras(n_views: int, width: int) -> tuple[np.ndarray, np.ndarray]:
+def make_cameras(
+    n_views: int, width: int, min_elevation_deg: float | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Cameras spread evenly over the sphere, or over the part of it at least min_elevation_deg above the horizon."""
+    if min_elevation_deg is None:
+        return _sphere_cameras(n_views, width)
+    limit = math.sin(math.radians(min_elevation_deg))
+    total = math.floor(2 * n_views / (1.0 - limit))
+    while True:
+        viewmats, Ks = _sphere_cameras(total, width)
+        up = -np.einsum("vij,vi->vj", viewmats[:, :3, :3], viewmats[:, :3, 3])[:, UP_AXIS] / CAMERA_RADIUS
+        above = np.flatnonzero(up >= limit)
+        if len(above) >= n_views:
+            picked = above[np.linspace(0, len(above) - 1, n_views).round().astype(int)]
+            return viewmats[picked], Ks[picked]
+        total += 1
+
+
+def _sphere_cameras(n_views: int, width: int) -> tuple[np.ndarray, np.ndarray]:
     indices = np.arange(n_views, dtype=np.float64)
     golden = math.pi * (3.0 - math.sqrt(5.0))
     z = 1.0 - 2.0 * (indices + 0.5) / n_views

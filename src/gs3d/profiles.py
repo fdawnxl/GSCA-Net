@@ -16,6 +16,7 @@ class TrainProfile:
     prune_scale3d: float
     refine_start_iter: int
     refine_stop_iter: int
+    min_elevation_deg: float | None = None
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,22 @@ TRAIN_PROFILES = {
             prune_scale3d=0.1,
             refine_start_iter=500,
             refine_stop_iter=15000,
+        ),
+        TrainProfile(
+            name="no-bottom",
+            iters=30000,
+            width=800,
+            n_views=160,
+            init_points=100000,
+            sh_degree=3,
+            lambda_dssim=0.2,
+            lambda_opa=0.0,
+            reset_every=3000,
+            prune_opa=0.005,
+            prune_scale3d=0.1,
+            refine_start_iter=500,
+            refine_stop_iter=15000,
+            min_elevation_deg=10.0,
         ),
         TrainProfile(
             name="low-res",
