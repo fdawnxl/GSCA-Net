@@ -19,6 +19,8 @@ class ModelConfig:
 @dataclass(frozen=True)
 class LossConfig:
     occupancy: float = 1.0
+    iou: float = 1.0
+    layers: float = 0.5
     surface: float = 5.0
     overlap: float = 0.1
     sparsity: float = 0.01
@@ -26,7 +28,8 @@ class LossConfig:
     assignment: float = 0.1
     confidence: float = 0.1
     consistency: float = 0.5
-    sharpness: float = 150.0
+    sharpness_start: float = 30.0
+    sharpness: float = 300.0
 
 
 @dataclass(frozen=True)
@@ -47,7 +50,7 @@ class TrainConfig:
     warmup_fraction: float = 0.04
     grad_clip: float = 1.0
     eval_every: int = 500
-    min_budget: int = 4
+    min_budget: int = 32
     workers: int = 2
     seed: int = 0
 

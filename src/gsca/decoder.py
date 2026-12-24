@@ -110,14 +110,18 @@ class HullDecoder(nn.Module):
         nearby = (-torch.cdist(references, coarse.means).square() / (2 * ANCHOR_RADIUS**2)).softmax(dim=-1)
         queries = self.queries[:budget] + self.anchor_projection(nearby @ memory)
         vertices = (nearby @ coarse.means)[:, :, None] + self.template
+        steps = []
         for layer in self.layers:
             queries, vertices = layer(queries, vertices, memory, coarse.means)
+            steps.append((vertices, self.score_head(self.query_norm(queries))[..., 0]))
 
         queries = self.query_norm(queries)
         existence, confidence = self.score_head(queries).unbind(-1)
         assignment = fine_features @ self.assignment_embedding(queries).transpose(1, 2) / queries.shape[-1] ** 0.5
         return {
             "vertices": vertices,
+            "layer_vertices": torch.stack([step[0] for step in steps[:-1]], dim=1),
+            "layer_existence_logits": torch.stack([step[1] for step in steps[:-1]], dim=1),
             "existence_logits": existence,
             "confidence_logits": confidence,
             "surface_logits": self.artifact_head(fine_features)[..., 0],

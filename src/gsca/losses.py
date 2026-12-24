@@ -5,6 +5,27 @@ from .config import LossConfig
 from .geometry import hull_distance, hull_planes, union_distance, union_occupancy
 
 
+def occupancy_loss(union: torch.Tensor, occupancy: torch.Tensor) -> torch.Tensor:
+    return F.binary_cross_entropy(union.clamp(1e-6, 1.0 - 1e-6), occupancy)
+
+
+def iou_loss(union: torch.Tensor, occupancy: torch.Tensor) -> torch.Tensor:
+    shared = union * occupancy
+    return 1.0 - (shared.sum(-1) / (union + occupancy - shared).sum(-1).clamp_min(1.0)).mean()
+
+
+def layer_loss(prediction: dict[str, torch.Tensor], target: dict[str, torch.Tensor], config: LossConfig) -> torch.Tensor:
+    """Union losses on the hulls after every refinement layer except the last, summed over layers."""
+    vertices = prediction["layer_vertices"]
+    layers = vertices.shape[1]
+    planes = hull_planes(vertices.flatten(0, 1))
+    points = target["query_points"].repeat_interleave(layers, dim=0)
+    occupancy = target["occupancy"].repeat_interleave(layers, dim=0)
+    existence = prediction["layer_existence_logits"].flatten(0, 1).sigmoid()
+    union = union_occupancy(hull_distance(planes, points), existence, config.sharpness)
+    return layers * (config.occupancy * occupancy_loss(union, occupancy) + config.iou * iou_loss(union, occupancy))
+
+
 def view_losses(
     prediction: dict[str, torch.Tensor],
     cloud: dict[str, torch.Tensor],
@@ -18,8 +39,6 @@ def view_losses(
     inside = torch.sigmoid(-config.sharpness * distance)
     union = union_occupancy(distance, existence, config.sharpness)
 
-    positive = occupancy.mean().clamp(0.05, 0.95)
-    balance = torch.where(occupancy > 0.5, 0.5 / positive, 0.5 / (1.0 - positive))
     surface = hull_distance(planes, target["surface_points"])
 
     volume = inside.sum(-1)
@@ -28,7 +47,9 @@ def view_losses(
     confidence = F.binary_cross_entropy_with_logits(prediction["confidence_logits"], precision, reduction="none")
 
     losses = {
-        "occupancy": F.binary_cross_entropy(union.clamp(1e-6, 1.0 - 1e-6), occupancy, weight=balance),
+        "occupancy": occupancy_loss(union, occupancy),
+        "iou": iou_loss(union, occupancy),
+        "layers": layer_loss(prediction, target, config),
         "surface": union_distance(surface, existence).abs().mean(),
         "overlap": F.relu((existence[..., None] * inside).sum(dim=1) - 1.0).mean(),
         "sparsity": existence.mean(),

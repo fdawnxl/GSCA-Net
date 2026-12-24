@@ -1,4 +1,5 @@
 import argparse
+import dataclasses
 import json
 import math
 import os
@@ -9,7 +10,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-from gsca.config import Config
+from gsca.config import Config, LossConfig
 from gsca.dataset import ColliderDataset, load_split
 from gsca.losses import total_loss
 from gsca.metrics import collider_metrics
@@ -36,6 +37,10 @@ def learning_rate_factor(step: int, steps: int, warmup_fraction: float) -> float
     if step < warmup:
         return (step + 1) / warmup
     return 0.5 * (1.0 + math.cos(math.pi * (step - warmup) / max(1, steps - warmup)))
+
+
+def sharpness_at(config: LossConfig, progress: float) -> float:
+    return config.sharpness_start * (config.sharpness / config.sharpness_start) ** progress
 
 
 def save_checkpoint(path: Path, **state) -> None:
@@ -128,7 +133,8 @@ def main() -> None:
             for views in train_loader:
                 views = to_device(views, args.device)
                 budget = int(torch.randint(min_budget, config.model.max_hulls + 1, ()))
-                loss, terms = total_loss(predict_views(model, views, budget), views, config.loss)
+                loss_config = dataclasses.replace(config.loss, sharpness=sharpness_at(config.loss, step / settings.steps))
+                loss, terms = total_loss(predict_views(model, views, budget), views, loss_config)
                 if not torch.isfinite(loss):
                     raise RuntimeError(f"non-finite loss at step {step}: {terms}")
                 optimizer.zero_grad(set_to_none=True)
