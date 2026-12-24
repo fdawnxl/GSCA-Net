@@ -39,6 +39,7 @@ class DataConfig:
     tokens: int = 4096
     query_points: int = 2048
     surface_points: int = 1024
+    augment: bool = False
 
 
 @dataclass(frozen=True)

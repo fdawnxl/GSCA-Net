@@ -11,12 +11,14 @@ same transform is applied to its targets, so training matches inference where no
 """
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import torch
 from torch.utils.data import Dataset
 
+from .augment import Augmentation
 from .config import DataConfig
 from .gaussians import draw, estimate_frame, load_ply, sample_tokens
 
@@ -70,6 +72,10 @@ class ColliderDataset(Dataset):
             surface_points = data["surface_points"][surface]
             thin = data["surface_thin"][surface] if "surface_thin" in data else np.zeros(len(surface), dtype=bool)
 
+        augmentation = Augmentation.random(rng) if self.train and config.augment else None
+        if augmentation is not None:
+            query_points, surface_points = augmentation.points(query_points), augmentation.points(surface_points)
+
         profiles = [config.clean_profile]
         if self.train and config.degraded_profiles:
             profiles.append(config.degraded_profiles[rng.integers(len(config.degraded_profiles))])
@@ -86,9 +92,13 @@ class ColliderDataset(Dataset):
                     labels = data["is_surface"].astype(np.float32)
                 if len(labels) != len(cloud):
                     raise ValueError(f"labels.npz does not match gs.ply in {directory}")
-            frame = estimate_frame(cloud)
             tokens = sample_tokens(cloud, config.tokens, rng)
-            arrays = cloud.select(tokens).normalized(frame).arrays()
+            picked = cloud.select(tokens)
+            if augmentation is not None:
+                cloud = replace(cloud, means=augmentation.points(cloud.means))
+                picked = augmentation.cloud(picked)
+            frame = estimate_frame(cloud)
+            arrays = picked.normalized(frame).arrays()
             views.append(
                 {
                     "cloud": {name: torch.from_numpy(value) for name, value in arrays.items()},
